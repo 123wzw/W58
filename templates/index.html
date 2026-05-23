@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>分布式任务队列 - 甘特图监控</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        
+        .header {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+        }
+        
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+        
+        .header p {
+            font-size: 1.1em;
+            opacity: 0.9;
+        }
+        
+        .control-panel {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.1);
+        }
+        
+        .control-row {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+        
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        
+        .form-group label {
+            font-weight: 600;
+            color: #333;
+            font-size: 0.9em;
+        }
+        
+        .form-group input,
+        .form-group select {
+            padding: 10px 15px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 1em;
+            transition: border-color 0.3s;
+            min-width: 150px;
+        }
+        
+        .form-group input:focus,
+        .form-group select:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1em;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+        }
+        
+        .btn-success {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            color: white;
+        }
+        
+        .btn-success:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(17, 153, 142, 0.4);
+        }
+        
+        .btn-info {
+            background: linear-gradient(135deg, #2193b0 0%, #6dd5ed 100%);
+            color: white;
+        }
+        
+        .btn-info:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(33, 147, 176, 0.4);
+        }
+        
+        .stats-panel {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        
+        .stat-card {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            text-align: center;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.1);
+            transition: transform 0.3s;
+        }
+        
+        .stat-card:hover {
+            transform: translateY(-5px);
+        }
+        
+        .stat-card h3 {
+            font-size: 0.9em;
+            color: #666;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        .stat-card .value {
+            font-size: 2.5em;
+            font-weight: bold;
+            color: #333;
+        }
+        
+        .stat-card.success .value {
+            color: #11998e;
+        }
+        
+        .stat-card.running .value {
+            color: #2193b0;
+        }
+        
+        .stat-card.pending .value {
+            color: #f39c12;
+        }
+        
+        .stat-card.failed .value {
+            color: #e74c3c;
+        }
+        
+        .gantt-container {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.1);
+            overflow-x: auto;
+        }
+        
+        .gantt-title {
+            font-size: 1.5em;
+            color: #333;
+            margin-bottom: 20px;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #f0f0f0;
+        }
+        
+        .gantt-chart {
+            min-height: 400px;
+        }
+        
+        .axis path,
+        .axis line {
+            fill: none;
+            stroke: #ddd;
+            shape-rendering: crispEdges;
+        }
+        
+        .axis text {
+            font-size: 12px;
+            fill: #666;
+        }
+        
+        .task-bar {
+            cursor: pointer;
+            transition: opacity 0.3s;
+        }
+        
+        .task-bar:hover {
+            opacity: 0.8;
+        }
+        
+        .task-label {
+            font-size: 12px;
+            fill: #333;
+            pointer-events: none;
+        }
+        
+        .tooltip {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 12px 16px;
+            border-radius: 8px;
+            font-size: 13px;
+            pointer-events: none;
+            z-index: 1000;
+            opacity: 0;
+            transition: opacity 0.3s;
+            max-width: 300px;
+        }
+        
+        .tooltip.show {
+            opacity: 1;
+        }
+        
+        .tooltip .task-name {
+            font-weight: bold;
+            font-size: 1.1em;
+            margin-bottom: 8px;
+        }
+        
+        .tooltip .task-info {
+            margin: 4px 0;
+        }
+        
+        .progress-text {
+            font-size: 10px;
+            fill: white;
+            font-weight: bold;
+            text-anchor: middle;
+            pointer-events: none;
+        }
+        
+        .legend {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+            margin-top: 20px;
+            padding-top: 15px;
+            border-top: 1px solid #eee;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.9em;
+            color: #666;
+        }
+        
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+        }
+        
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: #999;
+        }
+        
+        .empty-state svg {
+            width: 100px;
+            height: 100px;
+            margin-bottom: 20px;
+            opacity: 0.5;
+        }
+        
+        .empty-state p {
+            font-size: 1.2em;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📊 分布式任务队列监控系统</h1>
+            <p>基于 Celery + Flask + D3.js 的实时任务监控平台</p>
+        </div>
+        
+        <div class="control-panel">
+            <div class="control-row">
+                <div class="form-group">
+                    <label for="taskType">任务类型</label>
+                    <select id="taskType">
+                        <option value="data_processing">数据处理</option>
+                        <option value="file_conversion">文件转换</option>
+                        <option value="model_training">模型训练</option>
+                        <option value="report_generation">报表生成</option>
+                        <option value="image_annotation">图像标注</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="taskPriority">优先级</label>
+                    <select id="taskPriority">
+                        <option value="low">低</option>
+                        <option value="medium" selected>中</option>
+                        <option value="high">高</option>
+                        <option value="urgent">紧急</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="taskName">任务名称</label>
+                    <input type="text" id="taskName" placeholder="输入任务名称">
+                </div>
+                <div class="form-group">
+                    <label for="duration">执行时长(秒)</label>
+                    <input type="number" id="duration" placeholder="留空则随机" min="1" max="120">
+                </div>
+                <div class="form-group">
+                    <label>&nbsp;</label>
+                    <button class="btn btn-primary" onclick="submitTask()">提交任务</button>
+                </div>
+                <div class="form-group">
+                    <label>&nbsp;</label>
+                    <button class="btn btn-success" onclick="submitDemoTasks()">批量演示</button>
+                </div>
+                <div class="form-group">
+                    <label>&nbsp;</label>
+                    <button class="btn btn-info" onclick="refreshData()">刷新</button>
+                </div>
+            </div>
+            <div class="control-row" style="margin-top: 15px; padding-top: 15px; border-top: 1px solid #eee;">
+                <div class="form-group">
+                    <label for="filterPriority">筛选优先级</label>
+                    <select id="filterPriority" onchange="refreshData()">
+                        <option value="">全部</option>
+                        <option value="low">低</option>
+                        <option value="medium">中</option>
+                        <option value="high">高</option>
+                        <option value="urgent">紧急</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="filterState">筛选状态</label>
+                    <select id="filterState" onchange="refreshData()">
+                        <option value="">全部</option>
+                        <option value="PENDING">等待中</option>
+                        <option value="STARTED">开始执行</option>
+                        <option value="PROGRESS">执行中</option>
+                        <option value="SUCCESS">已完成</option>
+                        <option value="FAILURE">失败</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="filterType">筛选类型</label>
+                    <select id="filterType" onchange="refreshData()">
+                        <option value="">全部</option>
+                        <option value="data_processing">数据处理</option>
+                        <option value="file_conversion">文件转换</option>
+                        <option value="model_training">模型训练</option>
+                        <option value="report_generation">报表生成</option>
+                        <option value="image_annotation">图像标注</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+        
+        <div class="stats-panel">
+            <div class="stat-card">
+                <h3>总任务数</h3>
+                <div class="value" id="totalTasks">0</div>
+            </div>
+            <div class="stat-card running">
+                <h3>执行中</h3>
+                <div class="value" id="runningTasks">0</div>
+            </div>
+            <div class="stat-card pending">
+                <h3>等待中</h3>
+                <div class="value" id="pendingTasks">0</div>
+            </div>
+            <div class="stat-card success">
+                <h3>已完成</h3>
+                <div class="value" id="successTasks">0</div>
+            </div>
+            <div class="stat-card failed">
+                <h3>失败</h3>
+                <div class="value" id="failedTasks">0</div>
+            </div>
+        </div>
+        
+        <div class="gantt-container">
+            <h2 class="gantt-title">📈 任务执行时间线</h2>
+            <div class="gantt-chart" id="ganttChart">
+                <div class="empty-state" id="emptyState">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
+                        <rect x="9" y="3" width="6" height="4" rx="1"/>
+                        <path d="M9 12h6M9 16h6"/>
+                    </svg>
+                    <p>暂无任务数据，点击"提交任务"或"批量演示"开始</p>
+                </div>
+            </div>
+            <div class="legend" id="legend"></div>
+        </div>
+    </div>
+    
+    <div class="tooltip" id="tooltip"></div>
+    
+    <script>
+        const COLORS = {
+            'data_processing': '#667eea',
+            'file_conversion': '#f093fb',
+            'model_training': '#4facfe',
+            'report_generation': '#43e97b',
+            'image_annotation': '#fa709a',
+            'PENDING': '#f39c12',
+            'STARTED': '#3498db',
+            'PROGRESS': '#2193b0',
+            'SUCCESS': '#11998e',
+            'FAILURE': '#e74c3c',
+        };
+        
+        const PRIORITY_COLORS = {
+            'low': '#95a5a6',
+            'medium': '#3498db',
+            'high': '#e67e22',
+            'urgent': '#e74c3c',
+        };
+        
+        const PRIORITY_NAMES = {
+            'low': '低',
+            'medium': '中',
+            'high': '高',
+            'urgent': '紧急',
+        };
+        
+        const TASK_TYPE_NAMES = {
+            'data_processing': '数据处理',
+            'file_conversion': '文件转换',
+            'model_training': '模型训练',
+            'report_generation': '报表生成',
+            'image_annotation': '图像标注',
+        };
+        
+        let tasks = [];
+        let taskIndexMap = new Map();
+        let refreshInterval = null;
+        let ganttSvg = null;
+        let xScale = null;
+        let yScale = null;
+        let xAxisGroup = null;
+        let currentTimeLine = null;
+        let currentTimeText = null;
+        let axisLabel = null;
+        let isGanttInitialized = false;
+        let scrollContainer = null;
+        let VIRTUAL_SCROLL_THRESHOLD = 50;
+        let VISIBLE_ROWS = 30;
+        let scrollTop = 0;
+        
+        function initLegend() {
+            const legend = document.getElementById('legend');
+            legend.innerHTML = '';
+            
+            const typesDiv = document.createElement('div');
+            typesDiv.style.display = 'flex';
+            typesDiv.style.flexWrap = 'wrap';
+            typesDiv.style.gap = '20px';
+            typesDiv.innerHTML = '<span style="font-weight: bold; color: #666;">任务类型:</span>';
+            
+            Object.entries(TASK_TYPE_NAMES).forEach(([key, name]) => {
+                const item = document.createElement('div');
+                item.className = 'legend-item';
+                item.innerHTML = `
+                    <div class="legend-color" style="background: ${COLORS[key]}"></div>
+                    <span>${name}</span>
+                `;
+                typesDiv.appendChild(item);
+            });
+            
+            legend.appendChild(typesDiv);
+            
+            const priorityDiv = document.createElement('div');
+            priorityDiv.style.display = 'flex';
+            priorityDiv.style.flexWrap = 'wrap';
+            priorityDiv.style.gap = '20px';
+            priorityDiv.style.marginTop = '10px';
+            priorityDiv.innerHTML = '<span style="font-weight: bold; color: #666;">优先级:</span>';
+            
+            Object.entries(PRIORITY_NAMES).forEach(([key, name]) => {
+                const item = document.createElement('div');
+                item.className = 'legend-item';
+                item.innerHTML = `
+                    <div class="legend-color" style="background: ${PRIORITY_COLORS[key]}; border-radius: 50%;"></div>
+                    <span>${name}</span>
+                `;
+                priorityDiv.appendChild(item);
+            });
+            
+            legend.appendChild(priorityDiv);
+        }
+        
+        async function submitTask() {
+            const taskType = document.getElementById('taskType').value;
+            const taskPriority = document.getElementById('taskPriority').value;
+            const taskName = document.getElementById('taskName').value.trim();
+            const duration = document.getElementById('duration').value;
+            
+            if (!taskName) {
+                alert('请输入任务名称');
+                return;
+            }
+            
+            const payload = {
+                task_type: taskType,
+                priority: taskPriority,
+                name: taskName,
+            };
+            
+            if (duration) {
+                payload.duration = parseInt(duration);
+            }
+            
+            try {
+                const response = await fetch('/api/tasks', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(payload),
+                });
+                
+                const result = await response.json();
+                console.log('任务提交成功:', result);
+                
+                document.getElementById('taskName').value = '';
+                document.getElementById('duration').value = '';
+                
+                await refreshData();
+            } catch (error) {
+                console.error('提交任务失败:', error);
+                alert('提交任务失败，请检查服务是否启动');
+            }
+        }
+        
+        async function submitDemoTasks() {
+            const demoTasks = [
+                { task_type: 'data_processing', name: '用户数据清洗', duration: 15, priority: 'high' },
+                { task_type: 'file_conversion', name: 'PDF转Word批量处理', duration: 20, priority: 'medium' },
+                { task_type: 'model_training', name: '图像分类模型训练', duration: 25, priority: 'urgent' },
+                { task_type: 'report_generation', name: '月度销售报表生成', duration: 10, priority: 'low' },
+                { task_type: 'image_annotation', name: '医疗影像标注任务', duration: 18, priority: 'high' },
+                { task_type: 'data_processing', name: '日志数据分析', duration: 12, priority: 'medium' },
+                { task_type: 'model_training', name: 'NLP模型微调', duration: 22, priority: 'urgent' },
+            ];
+            
+            try {
+                const response = await fetch('/api/tasks/batch', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ tasks: demoTasks }),
+                });
+                
+                const result = await response.json();
+                console.log('批量任务提交成功:', result);
+                
+                await refreshData();
+            } catch (error) {
+                console.error('批量提交任务失败:', error);
+                alert('批量提交任务失败，请检查服务是否启动');
+            }
+        }
+        
+        async function refreshData() {
+            try {
+                const filterPriority = document.getElementById('filterPriority').value;
+                const filterState = document.getElementById('filterState').value;
+                const filterType = document.getElementById('filterType').value;
+                
+                let url = '/api/tasks?';
+                const params = [];
+                if (filterPriority) params.push(`priority=${filterPriority}`);
+                if (filterState) params.push(`state=${filterState}`);
+                if (filterType) params.push(`type=${filterType}`);
+                url += params.join('&');
+                
+                const response = await fetch(url);
+                tasks = await response.json();
+                
+                taskIndexMap.clear();
+                tasks.forEach((task, index) => {
+                    taskIndexMap.set(task.task_id, index);
+                });
+                
+                updateStats();
+                renderGantt();
+            } catch (error) {
+                console.error('获取任务数据失败:', error);
+            }
+        }
+        
+        function updateStats() {
+            const total = tasks.length;
+            const running = tasks.filter(t => ['STARTED', 'PROGRESS'].includes(t.state)).length;
+            const pending = tasks.filter(t => t.state === 'PENDING').length;
+            const success = tasks.filter(t => t.state === 'SUCCESS').length;
+            const failed = tasks.filter(t => t.state === 'FAILURE').length;
+            
+            document.getElementById('totalTasks').textContent = total;
+            document.getElementById('runningTasks').textContent = running;
+            document.getElementById('pendingTasks').textContent = pending;
+            document.getElementById('successTasks').textContent = success;
+            document.getElementById('failedTasks').textContent = failed;
+        }
+        
+        function getTaskBarData(d, startTime, now) {
+            const barStart = d.start_time || startTime;
+            let barWidth, barColor, progressWidth, statusText, showProgress;
+            
+            if (d.state === 'SUCCESS' && d.duration) {
+                barWidth = (barStart + d.duration) - barStart;
+                barColor = COLORS[d.task_type] || '#666';
+                statusText = '✓ 完成';
+                showProgress = false;
+            } else if (['STARTED', 'PROGRESS'].includes(d.state)) {
+                const progress = d.progress || 0;
+                const estimatedDuration = d.duration || 20;
+                barWidth = estimatedDuration;
+                barColor = COLORS[d.task_type] || '#666';
+                progressWidth = barWidth * (progress / 100);
+                statusText = `${progress}%`;
+                showProgress = true;
+            } else if (d.state === 'PENDING') {
+                barWidth = 3;
+                barColor = COLORS.PENDING;
+                statusText = '等待';
+                showProgress = false;
+            } else if (d.state === 'FAILURE') {
+                barWidth = 5;
+                barColor = COLORS.FAILURE;
+                statusText = '失败';
+                showProgress = false;
+            } else {
+                barWidth = Math.max(now - barStart, 1);
+                barColor = COLORS[d.task_type] || '#666';
+                statusText = '';
+                showProgress = false;
+            }
+            
+            return {
+                barStart,
+                barWidth,
+                barColor,
+                progressWidth,
+                statusText,
+                showProgress
+            };
+        }
+        
+        function initGantt() {
+            const container = document.getElementById('ganttChart');
+            container.innerHTML = '<div id="scrollContainer" style="overflow-y: auto; max-height: 600px;"><svg id="ganttSvg"></svg></div>';
+            
+            scrollContainer = document.getElementById('scrollContainer');
+            scrollContainer.addEventListener('scroll', function() {
+                scrollTop = this.scrollTop;
+                if (tasks.length > VIRTUAL_SCROLL_THRESHOLD) {
+                    requestAnimationFrame(renderGantt);
+                }
+            });
+            
+            ganttSvg = d3.select('#ganttSvg');
+            
+            xAxisGroup = ganttSvg.append('g')
+                .attr('class', 'axis');
+            
+            axisLabel = ganttSvg.append('text')
+                .style('text-anchor', 'middle')
+                .style('fill', '#666')
+                .style('font-size', '12px')
+                .text('时间 (从最早任务开始计算)');
+            
+            currentTimeLine = ganttSvg.append('line')
+                .attr('stroke', '#e74c3c')
+                .attr('stroke-width', 2)
+                .attr('stroke-dasharray', '5,5');
+            
+            currentTimeText = ganttSvg.append('text')
+                .attr('fill', '#e74c3c')
+                .attr('font-size', '12px')
+                .attr('font-weight', 'bold')
+                .text('当前时间');
+            
+            const tooltip = document.getElementById('tooltip');
+            
+            ganttSvg.on('mouseover', function(event) {
+                const target = event.target;
+                const group = target.closest('.task-group');
+                if (group && group.__data__) {
+                    const d = group.__data__;
+                    const typeName = TASK_TYPE_NAMES[d.task_type] || d.task_type;
+                    const statusText = d.status || d.state;
+                    const priorityName = PRIORITY_NAMES[d.priority] || d.priority;
+                    const priorityColor = PRIORITY_COLORS[d.priority] || '#999';
+                    tooltip.innerHTML = `
+                        <div class="task-name">${d.task_name || '未知任务'}</div>
+                        <div class="task-info">📋 类型: ${typeName}</div>
+                        <div class="task-info">🎯 优先级: <span style="color: ${priorityColor}; font-weight: bold;">${priorityName}</span></div>
+                        <div class="task-info">📊 状态: ${statusText}</div>
+                        <div class="task-info">📈 进度: ${d.progress || 0}%</div>
+                        ${d.duration ? `<div class="task-info">⏱️ 时长: ${d.duration}秒</div>` : ''}
+                        <div class="task-info">🆔 ID: ${d.task_id.substring(0, 8)}...</div>
+                    `;
+                    tooltip.classList.add('show');
+                }
+            })
+            .on('mousemove', function(event) {
+                const tooltip = document.getElementById('tooltip');
+                if (tooltip.classList.contains('show')) {
+                    tooltip.style.left = (event.pageX + 15) + 'px';
+                    tooltip.style.top = (event.pageY - 10) + 'px';
+                }
+            })
+            .on('mouseout', function(event) {
+                const target = event.target;
+                const group = target.closest('.task-group');
+                if (!group) {
+                    document.getElementById('tooltip').classList.remove('show');
+                }
+            });
+            
+            isGanttInitialized = true;
+        }
+        
+        function renderGantt() {
+            const container = document.getElementById('ganttChart');
+            
+            if (tasks.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state" id="emptyState">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
+                            <rect x="9" y="3" width="6" height="4" rx="1"/>
+                            <path d="M9 12h6M9 16h6"/>
+                        </svg>
+                        <p>暂无任务数据，点击"提交任务"或"批量演示"开始</p>
+                    </div>
+                `;
+                isGanttInitialized = false;
+                return;
+            }
+            
+            if (!isGanttInitialized) {
+                initGantt();
+            }
+            
+            const now = Date.now() / 1000;
+            let startTime = now;
+            let endTime = now;
+            
+            for (let i = 0; i < tasks.length; i++) {
+                const t = tasks[i];
+                const tStart = t.start_time || now;
+                if (tStart < startTime) startTime = tStart;
+                
+                let tEnd;
+                if (t.state === 'SUCCESS' && t.duration) {
+                    tEnd = tStart + t.duration;
+                } else {
+                    tEnd = now;
+                }
+                if (tEnd > endTime) endTime = tEnd;
+            }
+            
+            startTime -= 5;
+            endTime += 5;
+            
+            const margin = { top: 40, right: 150, bottom: 60, left: 200 };
+            const barHeight = 35;
+            const barPadding = 10;
+            const rowHeight = barHeight + barPadding;
+            const width = Math.max(1000, window.innerWidth - 100);
+            
+            const useVirtualScroll = tasks.length > VIRTUAL_SCROLL_THRESHOLD;
+            let visibleTasks = tasks;
+            let height = margin.top + margin.bottom + tasks.length * rowHeight;
+            
+            if (useVirtualScroll) {
+                const scrollTop = scrollContainer ? scrollContainer.scrollTop : 0;
+                const startIndex = Math.max(0, Math.floor(scrollTop / rowHeight) - 5);
+                const endIndex = Math.min(tasks.length, startIndex + VISIBLE_ROWS + 10);
+                visibleTasks = tasks.slice(startIndex, endIndex);
+                
+                scrollContainer.style.maxHeight = '600px';
+            } else {
+                if (scrollContainer) {
+                    scrollContainer.style.maxHeight = 'none';
+                }
+            }
+            
+            ganttSvg
+                .attr('width', width)
+                .attr('height', height);
+            
+            xScale = d3.scaleLinear()
+                .domain([startTime, endTime])
+                .range([margin.left, width - margin.right]);
+            
+            yScale = d3.scaleBand()
+                .domain(tasks.map((t, i) => i))
+                .range([margin.top, height - margin.bottom])
+                .padding(0.1);
+            
+            const xAxis = d3.axisBottom(xScale)
+                .tickFormat(d => {
+                    const diff = d - startTime;
+                    if (diff < 60) return `${Math.round(diff)}s`;
+                    return `${(diff / 60).toFixed(1)}m`;
+                })
+                .ticks(10);
+            
+            xAxisGroup
+                .attr('transform', `translate(0, ${height - margin.bottom})`)
+                .call(xAxis);
+            
+            axisLabel
+                .attr('transform', `translate(${width / 2}, ${height - 20})`);
+            
+            const currentTimeX = xScale(now);
+            currentTimeLine
+                .attr('x1', currentTimeX)
+                .attr('y1', margin.top)
+                .attr('x2', currentTimeX)
+                .attr('y2', height - margin.bottom);
+            
+            currentTimeText
+                .attr('x', currentTimeX + 5)
+                .attr('y', margin.top - 10);
+            
+            const taskGroups = ganttSvg.selectAll('.task-group')
+                .data(useVirtualScroll ? visibleTasks : tasks, d => d.task_id);
+            
+            const groupsEnter = taskGroups.enter()
+                .append('g')
+                .attr('class', 'task-group');
+            
+            groupsEnter.append('circle')
+                .attr('class', 'priority-indicator')
+                .attr('r', 6);
+            
+            groupsEnter.append('text')
+                .attr('class', 'task-label')
+                .attr('x', margin.left - 10)
+                .attr('text-anchor', 'end');
+            
+            groupsEnter.append('rect')
+                .attr('class', 'task-bar-bg')
+                .attr('rx', 4)
+                .attr('fill', '#e0e0e0');
+            
+            groupsEnter.append('rect')
+                .attr('class', 'task-bar')
+                .attr('rx', 4);
+            
+            groupsEnter.append('text')
+                .attr('class', 'progress-text')
+                .attr('text-anchor', 'middle');
+            
+            const groupsMerge = groupsEnter.merge(taskGroups);
+            
+            groupsMerge.select('.priority-indicator')
+                .attr('cx', margin.left - 95)
+                .attr('cy', (d) => {
+                    const originalIndex = taskIndexMap.get(d.task_id);
+                    return yScale(originalIndex) + yScale.bandwidth() / 2;
+                })
+                .attr('fill', d => PRIORITY_COLORS[d.priority] || '#999');
+            
+            groupsMerge.select('.task-label')
+                .attr('y', (d) => {
+                    const originalIndex = taskIndexMap.get(d.task_id);
+                    return yScale(originalIndex) + yScale.bandwidth() / 2 + 4;
+                })
+                .text(d => d.task_name || '未知任务');
+            
+            groupsMerge.each(function(d) {
+                const group = d3.select(this);
+                const barData = getTaskBarData(d, startTime, now);
+                const originalIndex = taskIndexMap.get(d.task_id);
+                
+                const barX = xScale(barData.barStart);
+                const barWidthPx = xScale(barData.barStart + barData.barWidth) - barX;
+                const y = yScale(originalIndex);
+                const bandHeight = yScale.bandwidth();
+                
+                if (barData.showProgress) {
+                    group.select('.task-bar-bg')
+                        .attr('x', barX)
+                        .attr('y', y)
+                        .attr('width', barWidthPx)
+                        .attr('height', bandHeight)
+                        .style('display', null);
+                    
+                    const progressWidthPx = xScale(barData.barStart + barData.progressWidth) - barX;
+                    group.select('.task-bar')
+                        .attr('x', barX)
+                        .attr('y', y)
+                        .attr('width', progressWidthPx)
+                        .attr('height', bandHeight)
+                        .attr('fill', barData.barColor)
+                        .style('display', null);
+                    
+                    group.select('.progress-text')
+                        .attr('x', barX + progressWidthPx / 2)
+                        .attr('y', y + bandHeight / 2 + 4)
+                        .text(barData.statusText)
+                        .style('display', null);
+                } else {
+                    group.select('.task-bar-bg')
+                        .style('display', 'none');
+                    
+                    group.select('.task-bar')
+                        .attr('x', barX)
+                        .attr('y', y)
+                        .attr('width', Math.max(barWidthPx, 10))
+                        .attr('height', bandHeight)
+                        .attr('fill', barData.barColor)
+                        .style('display', null);
+                    
+                    group.select('.progress-text')
+                        .attr('x', barX + Math.max(barWidthPx, 10) / 2)
+                        .attr('y', y + bandHeight / 2 + 4)
+                        .text(barData.statusText)
+                        .style('display', barData.statusText ? null : 'none');
+                }
+            });
+            
+            taskGroups.exit().remove();
+        }
+        
+        initLegend();
+        refreshData();
+        
+        refreshInterval = setInterval(refreshData, 2000);
+        
+        window.addEventListener('resize', () => {
+            if (tasks.length > 0) {
+                renderGantt();
+            }
+        });
+    </script>
+</body>
+</html>
